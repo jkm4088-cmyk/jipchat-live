@@ -446,5 +446,97 @@ $('stop').onclick=async()=>{
 };
 
 </script>
+<script type="module">
+import {
+ getDatabase, ref, update, onValue
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
+
+import {
+ getAuth
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+
+const db = getDatabase();
+const auth = getAuth();
+
+const settings = ref(db, 'overlay/style');
+
+const panel = document.createElement('div');
+
+panel.innerHTML = `
+<section>
+<h2>방송 글씨 크기 설정</h2>
+
+닉네임 크기: <span id="nv">40</span>px
+<input type="range" id="ns"
+ min="16" max="150" value="40">
+
+날짜·시간 크기: <span id="tv">24</span>px
+<input type="range" id="ts"
+ min="12" max="100" value="24">
+
+채팅 글씨 크기: <span id="cv">36</span>px
+<input type="range" id="cs"
+ min="12" max="150" value="36">
+
+<button id="resetSize">기본 크기로 초기화</button>
+
+<p id="sizeStatus">크기 설정 대기</p>
+</section>
+`;
+
+document.getElementById('controls').appendChild(panel);
+
+const $ = id => document.getElementById(id);
+
+async function saveSize(){
+ try{
+  if(!auth.currentUser)
+   throw Error('관리자 로그인 필요');
+
+  await update(settings,{
+   name:Number($('ns').value),
+   clock:Number($('ts').value),
+   chat:Number($('cs').value)
+  });
+
+  $('sizeStatus').textContent =
+   '크기 설정 저장 완료';
+
+ }catch(e){
+  $('sizeStatus').textContent=e.message;
+ }
+}
+
+for(const [slider,label] of [
+ ['ns','nv'],
+ ['ts','tv'],
+ ['cs','cv']
+]){
+ $(slider).oninput=()=>{
+  $(label).textContent=$(slider).value;
+ };
+
+ $(slider).onchange=saveSize;
+}
+
+onValue(settings,s=>{
+ const v=s.val()||{};
+
+ $('ns').value=v.name??40;
+ $('ts').value=v.clock??24;
+ $('cs').value=v.chat??36;
+
+ $('nv').textContent=$('ns').value;
+ $('tv').textContent=$('ts').value;
+ $('cv').textContent=$('cs').value;
+});
+
+$('resetSize').onclick=()=>{
+ $('ns').value=40;
+ $('ts').value=24;
+ $('cs').value=36;
+ saveSize();
+};
+</script>
 </body>
 </html>
