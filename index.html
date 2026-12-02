@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>집찾사 관리자 V5</title>
+<title>집찾사 관리자 V6</title>
 
 <style>
 body{
  margin:0;
  padding:15px;
  background:#f1f1f1;
- font: bold 17px system-ui;
+ font:bold 17px system-ui;
  color:#222;
 }
 main{
@@ -23,7 +23,7 @@ section{
  border-radius:14px;
  margin-bottom:15px;
 }
-h2{margin-top:0}
+h2,h3{margin-top:0}
 input,button{
  box-sizing:border-box;
  width:100%;
@@ -34,6 +34,10 @@ input,button{
 }
 input{
  border:1px solid #ccc;
+}
+input[type=range]{
+ padding:0;
+ accent-color:#3045a5;
 }
 button{
  background:#3045a5;
@@ -51,11 +55,21 @@ button:disabled{opacity:.5}
  padding:22px;
  border-radius:10px;
 }
-#status{
+#status,#sizeStatus{
  overflow-wrap:anywhere;
  line-height:1.6;
 }
-small{color:#777}
+#sizePanel{
+ background:#eef3ff;
+ padding:16px;
+ border-radius:12px;
+ margin-top:18px;
+}
+.sizeRow{
+ display:flex;
+ justify-content:space-between;
+ margin-top:15px;
+}
 a{color:#3045a5}
 [hidden]{display:none!important}
 </style>
@@ -65,7 +79,7 @@ a{color:#3045a5}
 <main>
 
 <section>
-<h2>집찾사 관리자 V5</h2>
+<h2>집찾사 관리자 V6</h2>
 <div id="name">대기 중</div>
 <p>고정 채널: @집게를찾는사람들</p>
 </section>
@@ -95,9 +109,7 @@ placeholder="Cloudflare OVERLAY_TOKEN">
 <input id="video"
 placeholder="유튜브 라이브 주소">
 
-<button id="connect">
-수동 채팅 연결
-</button>
+<button id="connect">수동 채팅 연결</button>
 </details>
 
 <hr>
@@ -106,8 +118,47 @@ placeholder="유튜브 라이브 주소">
 placeholder="@핸들 또는 채널 ID">
 
 <button id="apply">현재 순서 적용</button>
-
 <button id="clear">순서 초기화</button>
+
+<div id="sizePanel">
+
+<h3>방송 글씨 크기 설정</h3>
+
+<div class="sizeRow">
+<span>닉네임 크기</span>
+<span><b id="nv">40</b>px</span>
+</div>
+
+<input id="ns" type="range"
+min="16" max="150" value="40">
+
+<div class="sizeRow">
+<span>날짜·시간 크기</span>
+<span><b id="tv">24</b>px</span>
+</div>
+
+<input id="ts" type="range"
+min="12" max="100" value="24">
+
+<div class="sizeRow">
+<span>채팅 글씨 크기</span>
+<span><b id="cv">36</b>px</span>
+</div>
+
+<input id="cs" type="range"
+min="12" max="150" value="36">
+
+<button id="saveSize">
+글씨 크기 저장
+</button>
+
+<button id="resetSize">
+기본 크기로 초기화
+</button>
+
+<p id="sizeStatus">크기 설정 대기</p>
+
+</div>
 
 <hr>
 
@@ -132,7 +183,6 @@ rel="noopener noreferrer">
 <hr>
 
 <button id="stop">채팅 연결 중지</button>
-
 <button id="signout">로그아웃</button>
 
 </section>
@@ -177,6 +227,7 @@ const app=initializeApp({
 const auth=getAuth(app);
 const db=getDatabase(app);
 const path=ref(db,'overlay');
+const settings=ref(db,'overlay/style');
 
 const uid='DEpQLgQsnEZjp45i3R6Xmjm3Vm62';
 
@@ -264,7 +315,6 @@ async function call(body){
 }
 
 function videoId(v){
-
  try{
   let u=new URL(v);
 
@@ -283,9 +333,7 @@ function makeLink(){
   location.href
  );
 
- u.hash=new URLSearchParams({
-  token:getToken()
- }).toString();
+ u.searchParams.set('token',getToken());
 
  $('overlayUrl').value=u.href;
  $('link').href=u.href;
@@ -296,7 +344,7 @@ function makeLink(){
 $('makeLink').onclick=()=>{
  try{
   makeLink();
-  status('V5 방송용 주소 생성 완료');
+  status('V6 방송용 주소 생성 완료');
  }catch(e){
   status(e.message);
  }
@@ -311,10 +359,8 @@ $('copyLink').onclick=async()=>{
   status('방송용 주소 복사 완료');
 
  }catch(e){
-
   $('overlayUrl').focus();
   $('overlayUrl').select();
-
   status('주소를 직접 복사해주세요');
  }
 };
@@ -406,9 +452,7 @@ $('apply').onclick=async()=>{
   status('현재 순서 적용 완료: '+d.name);
 
  }catch(e){
-
   status(e.message);
-
  }
 };
 
@@ -444,6 +488,73 @@ $('stop').onclick=async()=>{
   status(e.message);
  }
 };
+
+function showSizes(){
+
+ $('nv').textContent=$('ns').value;
+ $('tv').textContent=$('ts').value;
+ $('cv').textContent=$('cs').value;
+
+}
+
+async function saveSizes(){
+
+ try{
+
+  if(auth.currentUser?.uid!==uid)
+   throw Error('관리자 로그인 필요');
+
+  await update(settings,{
+   name:Number($('ns').value),
+   clock:Number($('ts').value),
+   chat:Number($('cs').value)
+  });
+
+  $('sizeStatus').textContent=
+   '글씨 크기 저장 완료';
+
+ }catch(e){
+
+  $('sizeStatus').textContent=
+   '저장 실패: '+e.message;
+
+ }
+
+}
+
+for(const id of ['ns','ts','cs']){
+
+ $(id).oninput=showSizes;
+ $(id).onchange=saveSizes;
+
+}
+
+$('saveSize').onclick=saveSizes;
+
+$('resetSize').onclick=()=>{
+
+ $('ns').value=40;
+ $('ts').value=24;
+ $('cs').value=36;
+
+ showSizes();
+ saveSizes();
+
+};
+
+onValue(settings,s=>{
+
+ const v=s.val()||{};
+
+ $('ns').value=v.name??40;
+ $('ts').value=v.clock??24;
+ $('cs').value=v.chat??36;
+
+ showSizes();
+
+},e=>{
+ $('sizeStatus').textContent=e.message;
+});
 
 </script>
 </body>
