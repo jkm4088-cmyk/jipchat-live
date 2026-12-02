@@ -263,5 +263,40 @@ async function poll(){
 
 poll();
 </script>
+<script type="module">
+import {
+ getDatabase, ref, onValue
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
+
+const db = getDatabase();
+
+const settings = ref(db, 'overlay/style');
+
+onValue(settings, snapshot => {
+
+ const s = snapshot.val() || {};
+
+ const sizes = {
+  name: s.name ?? 40,
+  clock: s.clock ?? 24,
+  chat: s.chat ?? 36
+ };
+
+ for(const [id, size] of Object.entries(sizes)){
+
+  const el = document.getElementById(id);
+
+  if(el && Number.isFinite(Number(size))){
+   el.style.setProperty(
+    'font-size',
+    Math.max(12, Math.min(150, Number(size))) + 'px',
+    'important'
+   );
+  }
+
+ }
+
+});
+</script>
 </body>
 </html>
