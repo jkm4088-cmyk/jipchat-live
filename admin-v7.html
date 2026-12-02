@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>집찾사 자동 대기열 V7</title>
+
+<style>
+body{
+ margin:0;
+ padding:14px;
+ background:#f1f1f5;
+ color:#222;
+ font:bold 16px system-ui;
+}
+main{
+ max-width:550px;
+ margin:auto;
+}
+section{
+ background:white;
+ border-radius:14px;
+ padding:16px;
+ margin-bottom:14px;
+}
+h2,h3{margin-top:0}
+input,button{
+ box-sizing:border-box;
+ width:100%;
+ padding:14px;
+ margin:5px 0;
+ border-radius:9px;
+ font-size:16px;
+}
+input{border:1px solid #ccc}
+button{
+ background:#3045a5;
+ color:white;
+ border:0;
+ font-weight:bold;
+ cursor:pointer;
+}
+button:disabled{opacity:.5}
+.green{background:#16834b}
+.red{background:#c53333}
+.gray{background:#666}
+.current{
+ background:#302047;
+ color:#ffdb38;
+ text-align:center;
+ padding:24px;
+ border-radius:12px;
+}
+#currentName{font-size:36px}
+#currentAmount{
+ font-size:24px;
+ color:white;
+ margin-top:8px;
+}
+.person{
+ padding:12px;
+ margin-top:10px;
+ background:#eef0f7;
+ border-radius:10px;
+ overflow-wrap:anywhere;
+}
+.row{
+ display:flex;
+ gap:8px;
+}
+.row button{flex:1}
+#status{
+ overflow-wrap:anywhere;
+ line-height:1.6;
+}
+[hidden]{display:none!important}
+</style>
+</head>
+
+<body>
+<main>
+
+<section>
+<h2>집찾사 자동 대기열 V7</h2>
+<p>펀네이션 계좌 후원 연동</p>
+</section>
+
+<section id="login">
+<input id="email" type="email"
+ placeholder="관리자 이메일">
+
+<input id="password" type="password"
+ placeholder="관리자 비밀번호">
+
+<button id="signin">로그인</button>
+</section>
+
+<div id="controls" hidden>
+
+<section>
+<h3>자동 대기열 연결 설정</h3>
+
+<input id="adminToken" type="password"
+ placeholder="새 ADMIN_TOKEN">
+
+<input id="overlayToken" type="password"
+ placeholder="기존 OVERLAY_TOKEN">
+
+<button id="start" class="green">
+자동 대기열 연결 시작
+</button>
+
+<button id="stop" class="gray">
+자동 대기열 연결 중지
+</button>
+
+<button id="refresh">
+대기 명단 새로고침
+</button>
+</section>
+
+<section>
+
+<div class="current">
+현재 진행 중
+<div id="currentName">대기 중</div>
+<div id="currentAmount"></div>
+</div>
+
+<button id="finish" class="green">
+게임 끝남 · 다음 입금자
+</button>
+
+<button id="retry">
+현재 입금자 채팅 다시 연결
+</button>
+
+<button id="editCurrent">
+현재 입금자 핸들 수정
+</button>
+
+</section>
+
+<section>
+
+<h3>입금 대기 명단 (<span id="count">0</span>명)</h3>
+
+<div id="queue"></div>
+
+</section>
+
+<section>
+<h3>수동 대기자 추가</h3>
+
+<input id="sender"
+ placeholder="입금자명 또는 유튜브 핸들">
+
+<input id="amount" type="number"
+ min="1" placeholder="입금 금액">
+
+<button id="addManual">
+대기 명단 추가
+</button>
+</section>
+
+<section>
+
+<button id="openV6">
+기존 V6 방송 관리자 열기
+</button>
+
+<button id="signout" class="gray">
+로그아웃
+</button>
+
+</section>
+
+</div>
+
+<section>
+<div id="status">로그인 대기</div>
+</section>
+
+</main>
+
+<script type="module">
+
+import {initializeApp} from
+'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+
+import {
+ getAuth,
+ signInWithEmailAndPassword,
+ onAuthStateChanged,
+ signOut
+} from
+'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+
+import {
+ getDatabase,
+ ref,
+ onValue,
+ update
+} from
+'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
+
+const app=initializeApp({
+ apiKey:'AIzaSyBcbF7EsjL37BOULfG4-fuzaT18AizbtYo',
+ authDomain:'alpine-listener-481023-n8.firebaseapp.com',
+ databaseURL:'https://alpine-listener-481023-n8-default-rtdb.asia-southeast1.firebasedatabase.app',
+ projectId:'alpine-listener-481023-n8',
+ storageBucket:'alpine-listener-481023-n8.firebasestorage.app',
+ messagingSenderId:'160171694098',
+ appId:'1:160171694098:web:57d73f623485fa27afa0cb'
+});
+
+const auth=getAuth(app);
+const db=getDatabase(app);
+const path=ref(db,'overlay');
+
+const uid='DEpQLgQsnEZjp45i3R6Xmjm3Vm62';
+
+const queueServer=
+'https://jipchat-queue.jkm4088.workers.dev';
+
+const chatServer=
+'https://jipchat-server.jkm4088.workers.dev';
+
+const $=id=>document.getElementById(id);
+
+let current=null;
+let running=false;
+let busy=false;
+let lastKey='';
+let timer=null;
+let overlay={};
+
+function status(t){
+ $('status').textContent=t;
+}
+
+onValue(path,s=>{
+ overlay=s.val()||{};
+});
+
+onAuthStateChanged(auth,u=>{
+ const ok=u?.uid===uid;
+
+ $('login').hidden=ok;
+ $('controls').hidden=!ok;
+
+ if(!ok){
+  running=false;
+  clearInterval(timer);
+ }
+
+ status(ok
+ ?'관리자 로그인 완료'
+ :'로그인 대기');
+});
+
+$('signin').onclick=async()=>{
+ try{
+  await signInWithEmailAndPassword(
+   auth,
+   $('email').value.trim(),
+   $('password').value
+  );
+  $('password').value='';
+ }catch(e){
+  status(e.message);
+ }
+};
+
+async function call(url,token,body){
+
+ if(auth.currentUser?.uid!==uid)
+  throw Error('관리자 로그인 필요');
+
+ if(!token)
+  throw Error('인증키를 입력하세요');
+
+ const r=await fetch(url,{
+  method:'POST',
+  headers:{
+   'Content-Type':'application/json',
+   'Authorization':'Bearer '+token
+  },
+  body:JSON.stringify(body)
+ });
+
+ const d=await r.json();
+
+ if(!r.ok||d.ok===false)
+  throw Error(d.error||'서버 연결 실패');
+
+ return d;
+}
+
+function queueCall(body){
+ return call(
+  queueServer,
+  $('adminToken').value.trim(),
+  body
+ );
+}
+
+function chatCall(body){
+ return call(
+  chatServer,
+  $('overlayToken').value.trim(),
+  body
+ );
+}
+
+function money(n){
+ return Number(n).toLocaleString('ko-KR')+'원';
+}
+
+async function syncCurrent(person){
+
+ if(!running)return;
+
+ if(!person){
+
+  if(lastKey){
+
+   await update(path,{
+    name:'',
+    target:'',
+    messages:[],
+    since:Date.now()
+   });
+
+   lastKey='';
+  }
+
+  return;
+ }
+
+ if(!overlay.liveChatId){
+  status('먼저 V6에서 유튜브 라이브를 연결하세요');
+  return;
+ }
+
+ const key=[
+  person.id,
+  person.youtube_handle,
+  overlay.liveChatId
+ ].join(':');
+
+ if(lastKey===key)return;
+
+ const d=await chatCall({
+  action:'resolve',
+  handle:person.youtube_handle
+ });
+
+ if(!d.channelId)
+  throw Error('유튜브 핸들을 찾을 수 없습니다');
+
+ if(!running)return;
+
+ await update(path,{
+  name:d.name||person.sender,
+  target:d.channelId,
+  messages:[],
+  since:Date.now()
+ });
+
+ lastKey=key;
+
+ status(
+  person.sender+' 님 채팅 자동 연결 완료'
+ );
+}
+
+function render(data){
+
+ current=data.current||null;
+
+ $('currentName').textContent=
+ current?.sender||'대기 중';
+
+ $('currentAmount').textContent=
+ current?money(current.amount):'';
+
+ $('finish').disabled=!current;
+ $('retry').disabled=!current;
+ $('editCurrent').disabled=!current;
+
+ const waiting=data.waiting||[];
+
+ $('count').textContent=waiting.length;
+ $('queue').replaceChildren();
+
+ waiting.forEach((p,i)=>{
+
+  const box=document.createElement('div');
+  box.className='person';
+
+  const title=document.createElement('div');
+
+  title.textContent=
+   (i+1)+'번 · '+p.sender+' · '+money(p.amount);
+
+  const handle=document.createElement('p');
+
+  handle.textContent=p.youtube_handle||'';
+
+  const row=document.createElement('div');
+  row.className='row';
+
+  const edit=document.createElement('button');
+  edit.textContent='핸들 수정';
+
+  edit.onclick=()=>editHandle(p);
+
+  const del=document.createElement('button');
+  del.textContent='삭제';
+  del.className='red';
+
+  del.onclick=()=>cancelPerson(p);
+
+  row.append(edit,del);
+  box.append(title,handle,row);
+
+  $('queue').appendChild(box);
+
+ });
+
+ if(!waiting.length){
+  $('queue').textContent='대기 중인 입금자가 없습니다';
+ }
+}
+
+async function runTask(task){
+
+ if(busy)return;
+
+ busy=true;
+
+ try{
+
+  const data=await task();
+
+  render(data);
+
+  await syncCurrent(current);
+
+ }catch(e){
+
+  status('오류: '+e.message);
+
+ }finally{
+
+  busy=false;
+
+ }
+}
+
+function refresh(){
+
+ return runTask(
+  ()=>queueCall({action:'list'})
+ );
+
+}
+
+$('start').onclick=async()=>{
+
+ if(!$('adminToken').value.trim()||
+    !$('overlayToken').value.trim()){
+
+  status('인증키 두 개를 모두 입력하세요');
+  return;
+ }
+
+ running=true;
+ lastKey='';
+
+ clearInterval(timer);
+
+ status('자동 대기열 연결 시작');
+
+ await refresh();
+
+ timer=setInterval(refresh,5000);
+
+};
+
+$('stop').onclick=()=>{
+
+ running=false;
+ clearInterval(timer);
+
+ status('자동 대기열 연결 중지');
+
+};
+
+$('refresh').onclick=refresh;
+
+$('finish').onclick=()=>{
+
+ if(!current)return;
+
+ const id=current.id;
+
+ runTask(()=>queueCall({
+  action:'finish',
+  id
+ }));
+
+};
+
+$('retry').onclick=()=>{
+
+ lastKey='';
+ refresh();
+
+};
+
+function editHandle(person){
+
+ const h=prompt(
+  '유튜브 핸들을 입력하세요',
+  person.youtube_handle||''
+ );
+
+ if(!h||!h.trim())return;
+
+ runTask(()=>queueCall({
+  action:'editHandle',
+  id:person.id,
+  handle:h.trim()
+ }));
+
+}
+
+$('editCurrent').onclick=()=>{
+
+ if(current)editHandle(current);
+
+};
+
+function cancelPerson(person){
+
+ if(!confirm(person.sender+' 님을 대기열에서 삭제할까요?'))
+  return;
+
+ runTask(()=>queueCall({
+  action:'cancel',
+  id:person.id
+ }));
+
+}
+
+$('addManual').onclick=()=>{
+
+ const sender=$('sender').value.trim();
+ const amount=Number($('amount').value);
+
+ if(!sender||!Number.isSafeInteger(amount)||amount<=0){
+
+  status('입금자명과 금액을 확인하세요');
+  return;
+
+ }
+
+ runTask(async()=>{
+
+  const data=await queueCall({
+   action:'addManual',
+   sender,
+   amount
+  });
+
+  $('sender').value='';
+  $('amount').value='';
+
+  return data;
+
+ });
+
+};
+
+$('openV6').onclick=()=>{
+
+ window.open(
+  'https://jkm4077-tech.github.io/jipchat-live/',
+  '_blank',
+  'noopener'
+ );
+
+};
+
+$('signout').onclick=async()=>{
+
+ running=false;
+ clearInterval(timer);
+
+ $('adminToken').value='';
+ $('overlayToken').value='';
+
+ await signOut(auth);
+
+};
+
+</script>
+</body>
+</html>
